@@ -59,4 +59,45 @@ describe("lib/api/client", () => {
     const [url] = fetchMock.mock.calls[0]
     expect(url).toBe("http://localhost:3000/usuarios/me")
   })
+
+  it("con body FormData no fija Content-Type ni serializa a JSON", async () => {
+    const { apiFetch } = await import("@/lib/api/client")
+    const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({ ok: true }), { status: 200 }))
+    global.fetch = fetchMock
+    const form = new FormData()
+    form.append("foto", new Blob(["x"], { type: "image/png" }), "a.png")
+    await apiFetch("/parques/p1/foto", { method: "PUT", body: form, token: "t" })
+    const [, init] = fetchMock.mock.calls[0]
+    expect(init.body).toBe(form)
+    expect((init.headers as Record<string, string>)["Content-Type"]).toBeUndefined()
+    expect((init.headers as Record<string, string>).Authorization).toBe("Bearer t")
+  })
+
+  it("con body JSON sigue fijando Content-Type application/json", async () => {
+    const { apiFetch } = await import("@/lib/api/client")
+    const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({ ok: true }), { status: 200 }))
+    global.fetch = fetchMock
+    await apiFetch("/parques/p1", { method: "PATCH", body: { a: 1 }, token: "t" })
+    const [, init] = fetchMock.mock.calls[0]
+    expect((init.headers as Record<string, string>)["Content-Type"]).toBe("application/json")
+    expect(init.body).toBe(JSON.stringify({ a: 1 }))
+  })
+
+  it("apiFetchRaw devuelve el Response crudo con Authorization", async () => {
+    const { apiFetchRaw } = await import("@/lib/api/client")
+    const respuesta = new Response("bin", { status: 200, headers: { "Content-Type": "image/png" } })
+    const fetchMock = vi.fn().mockResolvedValue(respuesta)
+    global.fetch = fetchMock
+    const result = await apiFetchRaw("/parques/p1/foto", { token: "t" })
+    expect(result).toBe(respuesta)
+    const [url, init] = fetchMock.mock.calls[0]
+    expect(url).toBe("http://localhost:3000/parques/p1/foto")
+    expect((init.headers as Record<string, string>).Authorization).toBe("Bearer t")
+  })
+
+  it("apiFetchRaw lanza UnauthorizedError en 401", async () => {
+    const { apiFetchRaw, UnauthorizedError } = await import("@/lib/api/client")
+    global.fetch = vi.fn().mockResolvedValue(new Response("{}", { status: 401 }))
+    await expect(apiFetchRaw("/parques/p1/foto", { token: "t" })).rejects.toBeInstanceOf(UnauthorizedError)
+  })
 })

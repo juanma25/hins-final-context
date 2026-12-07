@@ -12,9 +12,9 @@ import { cn } from "@/lib/utils"
 export interface DailyEnergyComparativePoint {
   /** Hora del punto (ej. "08:00"). */
   label: string
-  /** Acumulado DIMMs (medidor principal) hasta esa hora, en kWh — `null` = sin dato. */
+  /** Energía generada en esa hora por el medidor principal (DIMMs), en kWh — nominal, no acumulada; `null` = sin dato. */
   dimmsKwh: number | null
-  /** Acumulado Huawei (FusionSolar) hasta esa hora, en kWh — `null` = sin dato. */
+  /** Energía generada en esa hora según Huawei (FusionSolar), en kWh — nominal, no acumulada; `null` = sin dato. */
   huaweiKwh: number | null
 }
 
@@ -44,7 +44,7 @@ function ComparativeDailyTooltip({
 
   return (
     <div className="grid min-w-[10rem] gap-2 rounded-lg border border-border/50 bg-background px-2.5 py-1.5 text-xs shadow-xl">
-      <p className="font-medium text-foreground">{label}</p>
+      <p className="font-medium text-foreground">{label} · energía de la hora</p>
       <div className="grid gap-1.5">
         <div className="flex items-center justify-between gap-4">
           <span className="flex items-center gap-1.5 text-muted-foreground">
@@ -66,9 +66,10 @@ function ComparativeDailyTooltip({
 }
 
 /**
- * Comparativa por hora — medidor principal (DIMMs, acumulado) vs Huawei
- * (FusionSolar, acumulado) — pestaña DIA. Ver
- * specs/012-comparativa-dimms-huawei (gráfico 1D).
+ * Comparativa por hora — medidor principal (DIMMs) vs Huawei (FusionSolar),
+ * energía generada en cada hora (nominal, no acumulada: forma de campana) —
+ * pestaña DIA. Ver specs/012-comparativa-dimms-huawei y
+ * specs/017-energia-nominal-barras-mes.
  */
 export function DailyEnergyComparativeChart({
   data,

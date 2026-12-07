@@ -19,6 +19,7 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { CreateSocioDialog } from "@/components/gdcv/CreateSocioDialog"
 import { SocioHistoricoDialog } from "@/components/gdcv/SocioHistoricoDialog"
+import { SocioTarifasDialog } from "@/components/gdcv/SocioTarifasDialog"
 import { Heading } from "@/components/ui/heading"
 import {
   DropdownMenu,
@@ -39,6 +40,8 @@ import {
 } from "@/components/ui/table"
 import type { MedidorDetalle, SocioRow } from "@/data/gdcv-mock"
 import { parseKwhDisplay, parsePercentDisplay } from "@/lib/format-energy"
+import { textoEstadoNulo } from "@/components/ingresos/EstadoNulo"
+import type { SociosTotals } from "@/lib/socio-presentation"
 import { stickyStartCellClassName } from "@/lib/table-utils"
 import { cn } from "@/lib/utils"
 import {
@@ -50,6 +53,7 @@ import {
   ArrowUp,
   ArrowUpDown,
   HistoryIcon,
+  TagIcon,
   MoreHorizontalIcon,
   PlusIcon,
   ShareIcon,
@@ -114,7 +118,10 @@ function sortableHeader(
 
 // ─── Column definitions ───────────────────────────────────────────────────────
 
-function createColumns(onHistoricoClick: (socio: SocioRow) => void): ColumnDef<SocioRow>[] {
+function createColumns(
+  onHistoricoClick: (socio: SocioRow) => void,
+  onTarifasClick: (socio: SocioRow) => void
+): ColumnDef<SocioRow>[] {
   return [
   {
     accessorKey: "nombre",
@@ -212,10 +219,17 @@ function createColumns(onHistoricoClick: (socio: SocioRow) => void): ColumnDef<S
     sortingFn: (rowA, rowB) =>
       parseMoneyDisplay(rowA.original.ahorroGenerado) -
       parseMoneyDisplay(rowB.original.ahorroGenerado),
-    meta: { label: "Ahorro Generado" },
-    header: ({ column }) => sortableHeader(column, "Ahorro Generado"),
+    meta: { label: "Ingresos por inyección" },
+    header: ({ column }) => sortableHeader(column, "Ingresos por inyección"),
     cell: ({ row }) => (
-      <span className="text-sm tabular-nums">{row.original.ahorroGenerado}</span>
+      <div className="flex flex-col">
+        <span className="text-sm tabular-nums">{row.original.ahorroGenerado}</span>
+        {row.original.estado && (
+          <span className="text-xs text-muted-foreground">
+            {textoEstadoNulo(row.original.estado === "sin-medidor" ? "sin-medidor" : "sin-ingresos-periodo")}
+          </span>
+        )}
+      </div>
     ),
   },
   {
@@ -238,6 +252,20 @@ function createColumns(onHistoricoClick: (socio: SocioRow) => void): ColumnDef<S
           }}
         >
           <HistoryIcon className="size-4" aria-hidden />
+        </Button>
+        <Button
+          type="button"
+          variant="outline"
+          size="icon"
+          className="size-8 shadow-xs"
+          aria-label={`Ver tarifas — ${row.original.nombre}`}
+          title="Ver tarifas"
+          onClick={(e) => {
+            e.stopPropagation()
+            onTarifasClick(row.original)
+          }}
+        >
+          <TagIcon className="size-4" aria-hidden />
         </Button>
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
@@ -295,6 +323,8 @@ interface SociosTableProps {
   /** Control opcional del sheet intermedio (para volver desde SocioDetailSheet). */
   medidoresSheetSocio?: SocioRow | null
   onMedidoresSheetOpenChange?: (socio: SocioRow | null) => void
+  /** Totales al pie (calculados por el backend). `null` = no disponibles. */
+  totals?: SociosTotals | null
 }
 
 export function SociosTable({
@@ -306,6 +336,7 @@ export function SociosTable({
   onMedidorClick,
   medidoresSheetSocio,
   onMedidoresSheetOpenChange,
+  totals = null,
 }: SociosTableProps) {
   const [sorting, setSorting] = useState<SortingState>([])
   const [columnVisibility, setColumnVisibility] = useState<VisibilityState>({})
@@ -313,9 +344,10 @@ export function SociosTable({
     useState<SocioRow | null>(null)
   const [createSocioOpen, setCreateSocioOpen] = useState(false)
   const [historicoSocio, setHistoricoSocio] = useState<SocioRow | null>(null)
+  const [tarifasSocio, setTarifasSocio] = useState<SocioRow | null>(null)
 
   const columns = useMemo(
-    () => createColumns((socio) => setHistoricoSocio(socio)),
+    () => createColumns((socio) => setHistoricoSocio(socio), (socio) => setTarifasSocio(socio)),
     []
   )
 
@@ -478,7 +510,30 @@ export function SociosTable({
               </TableRow>
             )}
           </TableBody>
+          {totals && !loadFailed && data.length > 0 ? (
+            <TableFooter>
+              <TableRow className="h-12 font-medium bg-muted/40">
+                <TableCell className="text-sm">Total</TableCell>
+                {table.getVisibleLeafColumns().slice(1).map((col) => (
+                  <TableCell key={col.id} className="text-sm tabular-nums">
+                    {col.id === "participacion"
+                      ? totals.participacion
+                      : col.id === "energiaGenerada"
+                        ? totals.energiaGenerada
+                        : col.id === "ahorroGenerado"
+                          ? totals.ahorroGenerado
+                          : null}
+                  </TableCell>
+                ))}
+              </TableRow>
+            </TableFooter>
+          ) : null}
         </Table>
+        {totals?.participacionInconsistente && !loadFailed ? (
+          <p role="status" className="text-sm text-amber-700">
+            La suma de participaciones ({totals.participacion}) no es 100%: revisá la carga de socios.
+          </p>
+        ) : null}
 
         {/* Pagination */}
         <div className="flex items-center justify-between text-sm text-muted-foreground">
@@ -574,6 +629,16 @@ export function SociosTable({
           socioNombre={historicoSocio.nombre}
           open={!!historicoSocio}
           onOpenChange={(open) => { if (!open) setHistoricoSocio(null) }}
+        />
+      ) : null}
+
+      {tarifasSocio ? (
+        <SocioTarifasDialog
+          parqueId={parqueId}
+          socioId={tarifasSocio.id}
+          socioNombre={tarifasSocio.nombre}
+          open={!!tarifasSocio}
+          onOpenChange={(open) => { if (!open) setTarifasSocio(null) }}
         />
       ) : null}
     </>

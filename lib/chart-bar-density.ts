@@ -21,11 +21,14 @@ export type ChartBarDensity = {
 
 export function getChartBarDensity(
   barCount: number,
-  isMobile: boolean
+  isMobile: boolean,
+  options: { forceTooltip?: boolean } = {}
 ): ChartBarDensity {
-  const showTooltip = isMobile
-    ? barCount <= CHART_BAR_TOOLTIP_MAX_MOBILE
-    : barCount <= CHART_BAR_TOOLTIP_MAX_DESKTOP
+  const showTooltip =
+    options.forceTooltip === true ||
+    (isMobile
+      ? barCount <= CHART_BAR_TOOLTIP_MAX_MOBILE
+      : barCount <= CHART_BAR_TOOLTIP_MAX_DESKTOP)
 
   return {
     barSize:

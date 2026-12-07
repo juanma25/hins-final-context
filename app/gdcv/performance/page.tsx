@@ -6,9 +6,20 @@ import { resolveDashboardContext, type DashboardContext } from "@/lib/api/dashbo
 import { UnauthorizedError } from "@/lib/api/client"
 import { listEnergia, listEnergiaDiaria } from "@/lib/api/energia"
 import { listSocios } from "@/lib/api/socios"
-import { getConsolidadoMedidorPrincipal } from "@/lib/api/medidor-principal"
+import { getConsolidadoMedidorPrincipal, listRegistrosMedidorPrincipal } from "@/lib/api/medidor-principal"
+import { getArgentinaMonthRangeIso } from "@/lib/argentina-day-range"
+import { getIngresosKpis, getIngresosPorSocio } from "@/lib/api/ingresos"
+import { cargarBloqueIngresos } from "@/lib/ingresos-bloque"
+import { getCurrentRole } from "@/lib/api/guards"
+import { puedeVerSocios } from "@/lib/ingresos-permisos"
+import { puedeEditarParque } from "@/lib/parque-permisos"
 import type { RegistroDimmsMesActual, RegistroDimmsPorPeriodo } from "@/lib/energia-comparativa"
-import type { RegistroEnergiaDiario, RegistroEnergiaMensual, Socio } from "@/lib/api/types"
+import type {
+  RegistroEnergiaDiario,
+  RegistroEnergiaMensual,
+  RegistroMedidorPrincipal,
+  Socio,
+} from "@/lib/api/types"
 
 interface GdcvPerformancePageProps {
   searchParams: Promise<{ proyectoId?: string }>
@@ -104,6 +115,26 @@ async function loadRegistroDimmsMesActual(
 }
 
 /**
+ * Registros crudos del medidor principal de todo el mes — fuente de las barras
+ * por día de 1M (specs/017-energia-nominal-barras-mes). `null` = falló la
+ * consulta (la otra serie se sigue mostrando), `[]` = sin medidor o sin registros.
+ */
+async function loadRegistrosDimmsMesDetalle(
+  parqueId: string,
+  periodo: string
+): Promise<RegistroMedidorPrincipal[] | null> {
+  const { desde, hasta } = getArgentinaMonthRangeIso(periodo)
+  try {
+    return await listRegistrosMedidorPrincipal(parqueId, desde, hasta)
+  } catch (error) {
+    if (error instanceof UnauthorizedError) {
+      redirect("/login")
+    }
+    return null
+  }
+}
+
+/**
  * El endpoint DIMMs consolidado solo devuelve el total de un único período
  * por llamada (ver research.md Decision 2) — se pide uno por mes visible en
  * el rango de gráfico (acotado a los últimos 12 meses de registrosEnergia),
@@ -145,23 +176,38 @@ export default async function GdcvPerformancePage({ searchParams }: GdcvPerforma
   }
 
   const periodoActual = currentPeriodo()
+  // FR-007b: tabla/detalle de socios solo HINS Admin y AGC (rol desconocido → denegado).
+  const role = await getCurrentRole()
+  const verSocios = puedeVerSocios(role)
+  // Edición de parque/ROI (spec 016): el nombre viene del servidor; el menú solo para HINS Admin y AGC.
+  const edicion = { parque: context.parque, puedeEditar: puedeEditarParque(role) }
   const [
     { registros: registrosEnergia },
     { registros: registrosEnergiaDiaria },
     { socios },
     registroDimmsMesActual,
+    registrosDimmsMesDetalle,
+    ingresosKpis,
+    ingresosPorSocio,
   ] = await Promise.all([
     loadRegistrosEnergia(context.parque.id),
     loadRegistrosEnergiaDiaria(context.parque.id, periodoActual),
-    loadSocios(context.parque.id),
+    verSocios ? loadSocios(context.parque.id) : Promise.resolve({ socios: [] as Socio[] }),
     loadRegistroDimmsMesActual(context.parque.id, periodoActual),
+    loadRegistrosDimmsMesDetalle(context.parque.id, periodoActual),
+    // KPIs del parque: alcance PARQUE (medidor principal), mes en curso.
+    cargarBloqueIngresos(() => getIngresosKpis(context.parque.id, { alcance: "PARQUE" })),
+    // Por socio: alcance SOCIOS, bloque aislado (HINS_ADMIN/AGC; 403 → "sin-acceso").
+    verSocios
+      ? cargarBloqueIngresos(() => getIngresosPorSocio(context.parque.id))
+      : Promise.resolve({ status: "sin-acceso" } as const),
   ])
 
   const registrosDimmsPorRango = await loadRegistrosDimmsPorRango(context.parque.id, registrosEnergia)
 
   return (
     <div className="flex flex-col gap-4 sm:gap-6">
-      <GdcvPageHeading />
+      <GdcvPageHeading edicion={edicion} />
       <GdcvPerformanceView
         parque={context.parque}
         registrosEnergia={registrosEnergia}
@@ -169,7 +215,11 @@ export default async function GdcvPerformancePage({ searchParams }: GdcvPerforma
         periodoActual={periodoActual}
         socios={socios}
         registroDimmsMesActual={registroDimmsMesActual}
+        registrosDimmsMesDetalle={registrosDimmsMesDetalle}
         registrosDimmsPorRango={registrosDimmsPorRango}
+        ingresosKpis={ingresosKpis}
+        ingresosPorSocio={ingresosPorSocio}
+        verSocios={verSocios}
       />
     </div>
   )

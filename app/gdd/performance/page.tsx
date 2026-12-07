@@ -5,9 +5,14 @@ import { GddPerformanceView } from "@/components/gdd/GddPerformanceView"
 import { resolveDashboardContext, type DashboardContext } from "@/lib/api/dashboard-context"
 import { UnauthorizedError } from "@/lib/api/client"
 import { listEnergia, listEnergiaDiaria } from "@/lib/api/energia"
-import { getConsolidadoMedidorPrincipal } from "@/lib/api/medidor-principal"
+import { getConsolidadoMedidorPrincipal, listRegistrosMedidorPrincipal } from "@/lib/api/medidor-principal"
+import { getArgentinaMonthRangeIso } from "@/lib/argentina-day-range"
+import { getIngresosKpis, getIngresosResumen } from "@/lib/api/ingresos"
+import { cargarBloqueIngresos } from "@/lib/ingresos-bloque"
+import { getCurrentRole } from "@/lib/api/guards"
+import { puedeEditarParque } from "@/lib/parque-permisos"
 import type { RegistroDimmsMesActual, RegistroDimmsPorPeriodo } from "@/lib/energia-comparativa"
-import type { RegistroEnergiaDiario, RegistroEnergiaMensual } from "@/lib/api/types"
+import type { RegistroEnergiaDiario, RegistroEnergiaMensual, RegistroMedidorPrincipal } from "@/lib/api/types"
 
 interface GddPerformancePageProps {
   searchParams: Promise<{ proyectoId?: string }>
@@ -87,6 +92,27 @@ async function loadRegistroDimmsMesActual(
 }
 
 /**
+ * Registros crudos del medidor principal de todo el mes — fuente de las barras
+ * por día de 1M (specs/017-energia-nominal-barras-mes). Mismo aislamiento:
+ * `null` = falló la consulta (la otra serie se sigue mostrando), `[]` = parque
+ * sin medidor principal o sin registros.
+ */
+async function loadRegistrosDimmsMesDetalle(
+  parqueId: string,
+  periodo: string
+): Promise<RegistroMedidorPrincipal[] | null> {
+  const { desde, hasta } = getArgentinaMonthRangeIso(periodo)
+  try {
+    return await listRegistrosMedidorPrincipal(parqueId, desde, hasta)
+  } catch (error) {
+    if (error instanceof UnauthorizedError) {
+      redirect("/login")
+    }
+    return null
+  }
+}
+
+/**
  * El endpoint DIMMs consolidado solo devuelve el total de un único período
  * por llamada — se pide uno por mes visible en el rango de gráfico (acotado
  * a los últimos 12 meses de registrosEnergia), en paralelo. Cada período
@@ -128,28 +154,40 @@ export default async function GddPerformancePage({ searchParams }: GddPerformanc
   }
 
   const periodoActual = currentPeriodo()
+  // Edición de parque/ROI (spec 016): el nombre viene del servidor; el menú solo para HINS Admin y AGC.
+  const edicion = { parque: context.parque, puedeEditar: puedeEditarParque(await getCurrentRole()) }
   const [
     { registros: registrosEnergia },
     { registros: registrosEnergiaDiaria },
     registroDimmsMesActual,
+    registrosDimmsMesDetalle,
+    ingresosKpis,
+    ingresosMensuales,
   ] = await Promise.all([
     loadRegistrosEnergia(context.parque.id),
     loadRegistrosEnergiaDiaria(context.parque.id, periodoActual),
     loadRegistroDimmsMesActual(context.parque.id, periodoActual),
+    loadRegistrosDimmsMesDetalle(context.parque.id, periodoActual),
+    // Ingresos por inyección: alcance PARQUE (medidor principal), mes en curso (hora Argentina).
+    cargarBloqueIngresos(() => getIngresosKpis(context.parque.id, { alcance: "PARQUE" })),
+    cargarBloqueIngresos(() => getIngresosResumen(context.parque.id, { alcance: "PARQUE", agrupar: "mes" })),
   ])
 
   const registrosDimmsPorRango = await loadRegistrosDimmsPorRango(context.parque.id, registrosEnergia)
 
   return (
     <div className="flex flex-col gap-4 sm:gap-6">
-      <GddPageHeading />
+      <GddPageHeading edicion={edicion} />
       <GddPerformanceView
         parque={context.parque}
         registrosEnergia={registrosEnergia}
         registrosEnergiaDiaria={registrosEnergiaDiaria}
         periodoActual={periodoActual}
         registroDimmsMesActual={registroDimmsMesActual}
+        registrosDimmsMesDetalle={registrosDimmsMesDetalle}
         registrosDimmsPorRango={registrosDimmsPorRango}
+        ingresosKpis={ingresosKpis}
+        ingresosMensuales={ingresosMensuales}
       />
     </div>
   )

@@ -20,6 +20,7 @@ import {
 } from "@/components/ui/chart"
 import { useIsMobile } from "@/hooks/use-is-mobile"
 import { getChartBarDensity } from "@/lib/chart-bar-density"
+import { formatChartDayLong } from "@/lib/chart-day-format"
 import { formatChartPeriodTooltipLabel } from "@/lib/format-chart-period-tooltip"
 import { cn } from "@/lib/utils"
 
@@ -35,6 +36,8 @@ export type ParkEnergyComparativeRow = {
   label: string
   dimmsKwh: number | null
   huaweiKwh: number | null
+  /** YYYY-MM-DD — presente en las filas diarias de 1M (specs/017); el tooltip muestra el día completo. */
+  fecha?: string
 }
 
 type ParkEnergyBarChartBaseProps = {
@@ -55,6 +58,12 @@ type ParkEnergyBarChartShareProps = ParkEnergyBarChartBaseProps & {
 type ParkEnergyBarChartComparativeProps = ParkEnergyBarChartBaseProps & {
   variant: "comparative"
   data: ParkEnergyComparativeRow[]
+  /**
+   * Una fila por día (1M, specs/017): el tooltip queda habilitado aunque haya
+   * 28–31 barras y muestra el día; los valores `null` no dibujan barra y el
+   * tooltip los informa como "Sin dato" (distinto de un 0 real).
+   */
+  daily?: boolean
 }
 
 export type ParkEnergyBarChartProps =
@@ -411,25 +420,33 @@ function ParkEnergyBarChartShare({
   )
 }
 
+function formatFechaDia(fecha: string): string {
+  const [year, month, day] = fecha.split("-").map(Number)
+  return formatChartDayLong(new Date(year, month - 1, day))
+}
+
 function ComparativeTooltip({
   active,
   payload,
   label,
+  daily,
 }: {
   active?: boolean
-  payload?: { dataKey?: string; value?: number }[]
+  payload?: { dataKey?: string; value?: number; payload?: ParkEnergyComparativeRow }[]
   label?: string | number
+  daily?: boolean
 }) {
   if (!active || !payload?.length) return null
+
+  const fecha = payload[0]?.payload?.fecha
+  const title = daily && fecha ? formatFechaDia(fecha) : formatChartPeriodTooltipLabel(String(label ?? ""))
 
   const dimms = payload.find((p) => p.dataKey === "dimmsKwh")
   const huawei = payload.find((p) => p.dataKey === "huaweiKwh")
 
   return (
     <div className="grid min-w-[10rem] gap-2 rounded-lg border border-border/50 bg-background px-2.5 py-1.5 text-xs shadow-xl">
-      <p className="font-medium text-foreground">
-        {formatChartPeriodTooltipLabel(String(label ?? ""))}
-      </p>
+      <p className="font-medium text-foreground">{title}</p>
       <div className="grid gap-1.5">
         <div className="flex items-center justify-between gap-4">
           <span className="flex items-center gap-1.5 text-muted-foreground">
@@ -458,14 +475,21 @@ function ParkEnergyBarChartComparative({
   data,
   chartConfig,
   className,
+  daily,
 }: ParkEnergyBarChartComparativeProps) {
   const isMobile = useIsMobile()
   const n = data.length
-  const density = getChartBarDensity(n, isMobile)
+  const density = getChartBarDensity(n, isMobile, { forceTooltip: daily })
 
   return (
     <ChartContainer
       config={chartConfig}
+      role="img"
+      aria-label={
+        daily
+          ? "Gráfico de barras de energía generada por día del mes, comparando medidor principal y FusionSolar."
+          : "Gráfico de barras de energía generada por período, comparando medidor principal y FusionSolar."
+      }
       className={cn(
         "aspect-auto h-[300px] min-h-[300px] w-full [&_.recharts-responsive-container]:!h-full",
         className
@@ -504,8 +528,11 @@ function ParkEnergyBarChartComparative({
             content={({ active, payload, label }) => (
               <ComparativeTooltip
                 active={active}
-                payload={payload as unknown as { dataKey?: string; value?: number }[]}
+                payload={
+                  payload as unknown as { dataKey?: string; value?: number; payload?: ParkEnergyComparativeRow }[]
+                }
                 label={label}
+                daily={daily}
               />
             )}
             cursor={{ fill: "rgba(0,0,0,0.05)" }}

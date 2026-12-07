@@ -9,6 +9,8 @@ import { cn } from "@/lib/utils"
 
 interface ProjectCardProps {
   proyecto: Proyecto
+  /** Foto subida del parque (ruta del proxy autenticado); tiene prioridad sobre `imageUrl`. */
+  fotoParque?: string
 }
 
 /** Estilo tipo botón secundario sin elemento <button> (evita anidar interactivos dentro de <Link>). */
@@ -26,9 +28,9 @@ function AccessCta({ label }: { label: string }) {
   )
 }
 
-export function ProjectCard({ proyecto }: ProjectCardProps) {
+export function ProjectCard({ proyecto, fotoParque }: ProjectCardProps) {
   const href = hrefForModelo(proyecto.modelo, proyecto.id)
-  const coverImageUrl = getProjectCoverImage(proyecto)
+  const coverImageUrl = fotoParque ?? getProjectCoverImage(proyecto)
   const remoteImage = coverImageUrl?.startsWith("http") ?? false
 
   const inner = (

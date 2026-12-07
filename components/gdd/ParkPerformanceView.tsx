@@ -7,20 +7,27 @@ import { useRouter } from "next/navigation"
 import { Button } from "@/components/ui/button"
 import { ConsumptionHistoryTable } from "@/components/gdd/ConsumptionHistoryTable"
 import { DailyEnergyTotalsBlock } from "@/components/charts/DailyEnergyTotalsBlock"
+import { MonthlyEnergyBlock } from "@/components/charts/MonthlyEnergyBlock"
 import { ParkEnergyBarChart } from "@/components/charts/ParkEnergyBarChart"
 import { CHART_RANGE_TABS } from "@/components/gdd/chart-range-options"
 import { CardWithResponsiveTabs } from "@/components/ui/card-with-responsive-tabs"
 import { ParkDetailsCard } from "@/components/ui/park-details-card"
+import { rutaFotoParque } from "@/lib/foto-parque"
 import { GDD_PERFORMANCE_TOP_ROW_GRID } from "@/components/ui/performance-placeholder-card"
 import { KpiPrimary } from "@/components/ui/kpi-primary"
 import { KpiSecondary } from "@/components/ui/kpi-secondary"
 import { energiaComparativaChartConfig } from "@/data/chart-config"
+import { gddParkDetails } from "@/data/gdd-performance-mock"
+import { BloqueConError } from "@/components/ingresos/BloqueConError"
+import { IngresosIncompletosAlert } from "@/components/ingresos/IngresosIncompletosAlert"
+import { UltimaActualizacion } from "@/components/ingresos/UltimaActualizacion"
+import type { BloqueIngresos } from "@/lib/ingresos-bloque"
 import {
-  gddParkDetails,
-  highlightAprilCardMock,
-  savingsCardMock,
-  tariffCardMock,
-} from "@/data/gdd-performance-mock"
+  energiaAcumuladaFromBloque,
+  ingresosMesCardFromBloque,
+  tarifaCardFromBloque,
+} from "@/lib/ingresos-kpis"
+import { ingresosMensualesPorPeriodo } from "@/lib/ingresos-series"
 import { toDateKey } from "@/data/gdcv-daily-mock"
 import { getMonthNameEs } from "@/lib/format-periodo"
 import {
@@ -36,7 +43,9 @@ import {
 import type { RegistroDimmsMesActual, RegistroDimmsPorPeriodo } from "@/lib/energia-comparativa"
 import { parqueToDetailsMetrics } from "@/lib/park-details-metrics"
 import type {
+  KpisIngresos,
   Parque,
+  ResumenIngresos,
   RegistroEnergiaDia,
   RegistroEnergiaDiario,
   RegistroEnergiaMensual,
@@ -75,10 +84,20 @@ interface ParkPerformanceViewProps {
    */
   registroDimmsMesActual: RegistroDimmsMesActual
   /**
+   * Registros crudos del medidor principal de todo `periodoActual` — fuente de
+   * las barras por día de 1M (specs/017-energia-nominal-barras-mes). `null` =
+   * falló la consulta; `[]` = sin medidor o sin registros.
+   */
+  registrosDimmsMesDetalle: RegistroMedidorPrincipal[] | null
+  /**
    * Consolidados DIMMs por mes, uno por período visible en el rango de
    * gráfico (6M/1A) — fuente principal de la comparativa del gráfico.
    */
   registrosDimmsPorRango: RegistroDimmsPorPeriodo[]
+  /** KPIs de ingresos por inyección del mes en curso (alcance PARQUE). Falla aislada: no tumba la pantalla. */
+  ingresosKpis: BloqueIngresos<KpisIngresos>
+  /** Ingresos por inyección por mes (alcance PARQUE) para el Historial de Generación. */
+  ingresosMensuales: BloqueIngresos<ResumenIngresos>
 }
 
 export function ParkPerformanceView({
@@ -87,7 +106,10 @@ export function ParkPerformanceView({
   registrosEnergiaDiaria,
   periodoActual,
   registroDimmsMesActual,
+  registrosDimmsMesDetalle,
   registrosDimmsPorRango,
+  ingresosKpis,
+  ingresosMensuales,
 }: ParkPerformanceViewProps) {
   const router = useRouter()
   const today = useMemo(() => new Date(), [])
@@ -128,23 +150,26 @@ export function ParkPerformanceView({
     if (period === "1d" || registrosEnergia === null) {
       return []
     }
-    if (period === "1m") {
-      return [
-        {
-          label: comparativaMesActual.label,
-          dimmsKwh: comparativaMesActual.dimmsKwh,
-          huaweiKwh: comparativaMesActual.huaweiKwh,
-        },
-      ]
-    }
     const slice = period === "6m" ? -6 : period === "1a" ? -12 : undefined
     return slice ? comparativaChartRows.slice(slice) : comparativaChartRows
   }, [period, registrosEnergia, comparativaMesActual, comparativaChartRows])
 
   const generationHistoryRows = useMemo(
-    () => getGenerationHistoryRows(registrosEnergia ?? []),
-    [registrosEnergia]
+    () =>
+      getGenerationHistoryRows(
+        registrosEnergia ?? [],
+        ingresosMensuales.status === "ok"
+          ? ingresosMensualesPorPeriodo(ingresosMensuales.data.items)
+          : ingresosMensuales.status === "vacio"
+            ? new Map()
+            : null
+      ),
+    [registrosEnergia, ingresosMensuales]
   )
+
+  const ingresosCard = ingresosMesCardFromBloque(ingresosKpis)
+  const tarifaCard = tarifaCardFromBloque(ingresosKpis)
+  const cobertura = ingresosKpis.status === "ok" ? ingresosKpis.data.cobertura : null
 
   const monthlyGenerationFailed = registrosEnergiaDiaria === null
 
@@ -186,9 +211,13 @@ export function ParkPerformanceView({
 
   return (
     <div className="flex flex-1 flex-col gap-4 sm:gap-6">
+      {ingresosKpis.status === "error" && <BloqueConError titulo="los ingresos por inyección" />}
+      <IngresosIncompletosAlert cobertura={cobertura} />
+      <UltimaActualizacion ultimoIngresoCalculadoEn={cobertura?.ultimoIngresoCalculadoEn} />
       <div className={GDD_PERFORMANCE_TOP_ROW_GRID}>
         <ParkDetailsCard
-          imageSrc={gddParkDetails.imageSrc}
+          imageSrc={rutaFotoParque(parque.id, parque.fotoUrl) ?? gddParkDetails.imageSrc}
+          imageFallbackSrc={gddParkDetails.imageSrc}
           imageAlt={gddParkDetails.imageAlt}
           metrics={parqueToDetailsMetrics(parque)}
           className="h-full"
@@ -227,6 +256,15 @@ export function ParkPerformanceView({
                 />
               </div>
             )
+          ) : period === "1m" ? (
+            <MonthlyEnergyBlock
+              parqueId={parque.id}
+              today={today}
+              periodoActual={periodoActual}
+              registrosDiariosActual={registrosEnergiaDiaria}
+              registrosDimmsActual={registrosDimmsMesDetalle}
+              className="h-full min-h-[300px]"
+            />
           ) : energiaLoadFailed ? (
             <div className="flex min-h-[300px] w-full flex-1 flex-col items-center justify-center gap-3 text-center">
               <p className="text-sm text-muted-foreground">
@@ -289,9 +327,7 @@ export function ParkPerformanceView({
                   ? "Parque sin medidor principal"
                   : monthlyGenerationFailed
                     ? "No se pudo cargar este mes"
-                    // Mock por excepción documentada: sin endpoint de acumulado
-                    // histórico desde el inicio (ver specs/003-monthly-generation-kpi).
-                    : highlightAprilCardMock.compareBadge
+                    : energiaAcumuladaFromBloque(ingresosKpis)
             }
             sparklineData={monthlyGenerationFailed ? [] : monthlySparklinePoints}
           />
@@ -299,15 +335,15 @@ export function ParkPerformanceView({
           <div className="grid flex-1 grid-cols-2 gap-4 sm:gap-6">
             <KpiSecondary
               icon={DollarSignIcon}
-              label={savingsCardMock.label}
-              value={savingsCardMock.amount}
-              delta={savingsCardMock.deltaBadge}
+              label={ingresosCard.label}
+              value={ingresosCard.value}
+              delta={ingresosCard.delta}
             />
             <KpiSecondary
               icon={DollarSignIcon}
-              label={tariffCardMock.label}
-              value={`${tariffCardMock.value} ${tariffCardMock.unit}`}
-              delta={tariffCardMock.deltaBadge}
+              label={tarifaCard.label}
+              value={tarifaCard.value}
+              delta={tarifaCard.delta}
               infoTooltip={{ content: "Ver tarifas vigentes", href: "#" }}
             />
           </div>

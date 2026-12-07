@@ -4,8 +4,11 @@ import { GdcvPageHeading } from "@/components/gdcv/GdcvPageHeading"
 import { GdcvRoiView } from "@/components/gdcv/GdcvRoiView"
 import { resolveDashboardContext, type DashboardContext } from "@/lib/api/dashboard-context"
 import { UnauthorizedError } from "@/lib/api/client"
-import { listRoi } from "@/lib/api/roi"
-import { computeRealRoiKpis } from "@/lib/roi-kpis"
+import { getRoiRealizado } from "@/lib/api/roi"
+import { getCurrentRole } from "@/lib/api/guards"
+import { puedeEditarParque } from "@/lib/parque-permisos"
+import { datosRoiFaltantes } from "@/lib/roi-edicion"
+import { cargarBloqueIngresos } from "@/lib/ingresos-bloque"
 
 interface GdcvRoiPageProps {
   searchParams: Promise<{ proyectoId?: string }>
@@ -33,13 +36,19 @@ export default async function GdcvRoiPage({ searchParams }: GdcvRoiPageProps) {
     return <p className="text-sm text-muted-foreground">Proyecto o parque no encontrado.</p>
   }
 
-  const registros = await listRoi(context.parque.id)
-  const realKpis = computeRealRoiKpis(registros)
+  // Edición de parque/ROI (spec 016): el nombre viene del servidor; el menú solo para HINS Admin y AGC.
+  const puedeEditar = puedeEditarParque(await getCurrentRole())
+  const faltantes = datosRoiFaltantes(context.parque)
+  // Si faltan datos obligatorios, el encabezado muestra un modal (con acceso directo a "Editar ROI" si puede editar).
+  const edicion = { parque: context.parque, puedeEditar, faltantesRoi: faltantes }
+
+  // ROI realizado (alcance PARQUE): falla aislada, no tumba la pantalla.
+  const roi = await cargarBloqueIngresos(() => getRoiRealizado(context.parque.id))
 
   return (
     <div className="flex flex-col gap-4 sm:gap-6">
-      <GdcvPageHeading />
-      <GdcvRoiView realKpis={realKpis} />
+      <GdcvPageHeading edicion={edicion} />
+      <GdcvRoiView roi={roi} parque={context.parque} />
     </div>
   )
 }

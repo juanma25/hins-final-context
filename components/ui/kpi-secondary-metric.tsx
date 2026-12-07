@@ -13,6 +13,8 @@ export type KpiSecondaryMetricProps = {
   /** Tooltip nativo del value (ej. nombre completo cuando está truncado). */
   valueTitle?: string
   className?: string
+  /** Texto auxiliar chico bajo el value (ej. por qué no hay dato). */
+  hint?: string
   /** Si se define, el value se renderiza como text link (drill-down). */
   onValueClick?: () => void
 }
@@ -34,6 +36,7 @@ export function KpiSecondaryMetric({
   valueClassName,
   valueTitle,
   className,
+  hint,
   onValueClick,
 }: KpiSecondaryMetricProps) {
   return (
@@ -70,6 +73,7 @@ export function KpiSecondaryMetric({
           {value}
         </p>
       )}
+      {hint ? <p className="text-xs font-normal text-[#737373]">{hint}</p> : null}
     </div>
   )
 }

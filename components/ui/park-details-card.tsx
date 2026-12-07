@@ -22,6 +22,8 @@ export type ParkDetailsMetric = {
 
 export type ParkDetailsCardProps = {
   imageSrc: string
+  /** Imagen estática si la `imageSrc` autenticada (`/api/…`) no carga. */
+  imageFallbackSrc?: string
   imageAlt: string
   metrics: readonly [
     ParkDetailsMetric,
@@ -47,6 +49,7 @@ const DEFAULT_PARK_IMAGE_HEIGHT = 347
 
 export function ParkDetailsCard({
   imageSrc,
+  imageFallbackSrc,
   imageAlt,
   metrics,
   className,
@@ -55,20 +58,37 @@ export function ParkDetailsCard({
   equipmentDetail,
 }: ParkDetailsCardProps) {
   const [equipmentOpen, setEquipmentOpen] = useState(false)
+  const [fotoFallo, setFotoFallo] = useState(false)
+  // Foto subida del parque: se sirve por un proxy autenticado (cookie de sesión), así que no
+  // pasa por el optimizador de next/image (que pediría la imagen sin cookies).
+  const esFotoDelParque = imageSrc.startsWith("/api/")
+  const srcFinal = esFotoDelParque && fotoFallo && imageFallbackSrc ? imageFallbackSrc : imageSrc
+  const usarImgPlano = esFotoDelParque && !(fotoFallo && imageFallbackSrc)
 
   return (
     <>
       <CardWithContent title="" noPadding className={cn("h-full", className)}>
         <div className="flex h-full min-h-0 flex-col">
           <div className="relative w-full shrink-0 leading-none">
-            <Image
-              src={imageSrc}
-              alt={imageAlt}
-              width={imageWidth}
-              height={imageHeight}
-              className="block h-auto w-full"
-              sizes="(max-width: 768px) 100vw, 33vw"
-            />
+            {usarImgPlano ? (
+              // eslint-disable-next-line @next/next/no-img-element -- imagen autenticada servida por proxy interno (spec 016, R2)
+              <img
+                src={srcFinal}
+                alt={imageAlt}
+                className="block w-full object-cover"
+                style={{ aspectRatio: `${imageWidth} / ${imageHeight}` }}
+                onError={() => setFotoFallo(true)}
+              />
+            ) : (
+              <Image
+                src={srcFinal}
+                alt={imageAlt}
+                width={imageWidth}
+                height={imageHeight}
+                className="block h-auto w-full"
+                sizes="(max-width: 768px) 100vw, 33vw"
+              />
+            )}
           </div>
           <div className="flex min-h-0 flex-1 flex-col gap-4 p-4">
             <div className={PARK_DETAILS_METRICS_GRID}>

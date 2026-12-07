@@ -4,9 +4,12 @@
 import { usePathname, useRouter, useSearchParams } from "next/navigation"
 
 import { DashboardDownloadsMenu } from "@/components/layout/DashboardDownloadsMenu"
+import { ParqueAccionesMenu } from "@/components/parque-edicion/ParqueAccionesMenu"
+import { RoiIncompletoModal } from "@/components/parque-edicion/RoiIncompletoModal"
 import { ModelBadge } from "@/components/ui/model-badge"
 import { RoiCurrencyTabs } from "@/components/ui/roi-currency-tabs"
 import { TabsForBlocks } from "@/components/ui/tabs-for-blocks"
+import type { Parque } from "@/lib/api/types"
 import { useDashboardParkName } from "@/hooks/use-dashboard-park-name"
 
 const navTabs = [
@@ -18,13 +21,20 @@ const navTabs = [
   },
 ]
 
-export function GdcvPageHeading() {
+interface GdcvPageHeadingProps {
+  /** Spec 016: parque ya resuelto en el servidor y si el usuario puede editarlo. */
+  edicion?: { parque: Parque; puedeEditar: boolean; faltantesRoi?: string[] }
+}
+
+export function GdcvPageHeading({ edicion }: GdcvPageHeadingProps) {
   const pathname = usePathname()
   const router = useRouter()
   const searchParams = useSearchParams()
   const currency = searchParams.get("currency") ?? "usd"
   const isRoiView = pathname === "/gdcv/roi"
-  const gdcvParkName = useDashboardParkName("Parque GDCV")
+  const gdcvParkNameHook = useDashboardParkName("Parque GDCV")
+  // El nombre del servidor tiene prioridad: el hook no se reconsulta tras router.refresh().
+  const gdcvParkName = edicion?.parque.nombreExterno ?? gdcvParkNameHook
 
   function handleNavChange(path: string) {
     const params = searchParams.toString()
@@ -65,6 +75,10 @@ export function GdcvPageHeading() {
           onValueChange={handleNavChange}
         />
         <DashboardDownloadsMenu variant="gdcv-agc" />
+        {edicion?.puedeEditar && (
+          <ParqueAccionesMenu parque={edicion.parque} modelo="GDCV" faltantesRoi={edicion.faltantesRoi} />
+        )}
+        {edicion && !edicion.puedeEditar && <RoiIncompletoModal faltantes={edicion.faltantesRoi ?? []} />}
       </div>
     </div>
   )

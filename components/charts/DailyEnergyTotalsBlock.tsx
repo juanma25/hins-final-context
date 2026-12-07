@@ -43,10 +43,10 @@ export interface DailyEnergyTotalsBlockProps {
 }
 
 /**
- * Curva de energía generada por hora, real — un punto por cada registro que
- * el backend capturó ese día (`capturadoEn`), X = hora, Y = `energiaDiaKwh`.
- * Mismo estilo visual que la card "Generada en [mes]" pero a tamaño
- * completo, con ejes. `energiaTotalKwh` (acumulado histórico) e `ingresoDia`
+ * Curva de energía generada por hora, real y nominal (energía de cada hora,
+ * no acumulada del día — forma de campana; specs/017): X = hora, Y = kWh de
+ * esa hora para cada medidor. Mismo estilo visual que la card "Generada en
+ * [mes]" pero a tamaño completo, con ejes. `energiaTotalKwh` (acumulado histórico) e `ingresoDia`
  * (otra unidad) se muestran aparte, tomados del registro más reciente. Ver
  * specs/004-daily-monthly-energy-view/research.md Decision 1.
  */

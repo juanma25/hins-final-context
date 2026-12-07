@@ -33,3 +33,24 @@ export function getArgentinaDayRangeIso(date: Date): { desde: string; hasta: str
 export function getArgentinaCurrentHour(now: Date = new Date()): number {
   return (now.getUTCHours() + 24 - 3) % 24
 }
+
+/** Fecha de hoy en Argentina (UTC-3 fijo) como YYYY-MM-DD. */
+export function getArgentinaTodayIso(now: Date = new Date()): string {
+  return new Date(now.getTime() - 3 * 60 * 60 * 1000).toISOString().slice(0, 10)
+}
+
+/**
+ * Rango [desde, hasta) del mes calendario en Argentina (UTC-3 fijo, sin DST)
+ * para un período "YYYY-MM" — usado para consultar los registros del medidor
+ * principal de todo el mes (barras diarias de 1M, specs/017).
+ */
+export function getArgentinaMonthRangeIso(periodo: string): { desde: string; hasta: string } {
+  const [year, month] = periodo.split("-").map(Number)
+  const nextYear = month === 12 ? year + 1 : year
+  const nextMonth = month === 12 ? 1 : month + 1
+
+  return {
+    desde: toArgentinaMidnightIso(year, month, 1),
+    hasta: toArgentinaMidnightIso(nextYear, nextMonth, 1),
+  }
+}

@@ -20,9 +20,11 @@ type ProjectFilter = (typeof PROJECT_FILTER_TABS)[number]["value"]
 
 interface ProjectsViewProps {
   initialProyectos: Proyecto[]
+  /** proyectoId → ruta de la foto del parque (proxy autenticado). */
+  fotosParque?: Record<string, string>
 }
 
-export function ProjectsView({ initialProyectos }: ProjectsViewProps) {
+export function ProjectsView({ initialProyectos, fotosParque = {} }: ProjectsViewProps) {
   const [filter, setFilter] = useState<ProjectFilter>("todos")
   const [showNewProjectDialog, setShowNewProjectDialog] = useState(false)
 
@@ -72,7 +74,7 @@ export function ProjectsView({ initialProyectos }: ProjectsViewProps) {
       {visibleProyectos.length > 0 ? (
         <div className="grid grid-cols-1 gap-4 sm:gap-6 sm:grid-cols-2 lg:grid-cols-3">
           {visibleProyectos.map((proyecto) => (
-            <ProjectCard key={proyecto.id} proyecto={proyecto} />
+            <ProjectCard key={proyecto.id} proyecto={proyecto} fotoParque={fotosParque[proyecto.id]} />
           ))}
         </div>
       ) : (

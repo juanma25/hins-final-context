@@ -5,7 +5,7 @@ vi.mock("@/lib/api/client", () => ({
 }))
 
 import { apiFetch } from "@/lib/api/client"
-import { getParque, createParque } from "@/lib/api/parques"
+import { getParque, createParque, updateParque, uploadFotoParque } from "@/lib/api/parques"
 
 describe("lib/api/parques", () => {
   afterEach(() => vi.restoreAllMocks())
@@ -46,5 +46,25 @@ describe("lib/api/parques", () => {
     const result = await createParque(dto)
     expect(apiFetch).toHaveBeenCalledWith("/parques", { method: "POST", body: dto })
     expect(result).toEqual(created)
+  })
+
+  it("updateParque hace PATCH a /parques/{id} con el dto como body", async () => {
+    vi.mocked(apiFetch).mockResolvedValue({ id: "7" })
+    await updateParque("7", { nombreExterno: "Nuevo", equipamiento: null })
+    expect(apiFetch).toHaveBeenCalledWith("/parques/7", {
+      method: "PATCH",
+      body: { nombreExterno: "Nuevo", equipamiento: null },
+    })
+  })
+
+  it("uploadFotoParque hace PUT /parques/{id}/foto con FormData (campo foto)", async () => {
+    vi.mocked(apiFetch).mockResolvedValue({ id: "7", fotoUrl: "/parques/7/foto?v=2" })
+    const archivo = new Blob(["x"], { type: "image/png" })
+    await uploadFotoParque("7", archivo)
+    const [path, options] = vi.mocked(apiFetch).mock.calls.at(-1)!
+    expect(path).toBe("/parques/7/foto")
+    expect(options?.method).toBe("PUT")
+    expect(options?.body).toBeInstanceOf(FormData)
+    expect((options?.body as FormData).get("foto")).toBeInstanceOf(Blob)
   })
 })

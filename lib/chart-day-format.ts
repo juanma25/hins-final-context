@@ -63,3 +63,23 @@ export function formatChartHourTooltip(hour: string): string {
 export function formatDailyPeakLabel(value: string, hour: string): string {
   return `${value} · ${formatChartHourCompact(hour)}`
 }
+
+/** Selector de mes de 1M — ej. "Diciembre 2026" (specs/017). */
+export function formatChartMonthPicker(d: Date): string {
+  const month = d.toLocaleString("es-AR", { month: "long" })
+  return `${month.charAt(0).toUpperCase()}${month.slice(1)} ${d.getFullYear()}`
+}
+
+/** Período "YYYY-MM" de una fecha (calendario local, igual criterio que `toDateKey`). */
+export function toPeriodoKey(d: Date): string {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`
+}
+
+/** Primer día del mes desplazado `delta` meses — evita desbordes de día (31 mar − 1 mes). */
+export function addCalendarMonths(d: Date, delta: number): Date {
+  return new Date(d.getFullYear(), d.getMonth() + delta, 1)
+}
+
+export function isSameCalendarMonth(a: Date, b: Date): boolean {
+  return a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth()
+}

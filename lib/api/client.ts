@@ -49,14 +49,16 @@ export async function apiFetch<T = unknown>(path: string, options: ApiFetchOptio
   const { token: explicitToken, body, headers, ...rest } = options
   const token = explicitToken ?? (await getSessionTokenIfAvailable())
 
+  const esFormData = typeof FormData !== "undefined" && body instanceof FormData
   const response = await fetch(`${getBaseUrl()}${path}`, {
     ...rest,
     headers: {
-      "Content-Type": "application/json",
+      // Con FormData el navegador/undici agrega el Content-Type con el boundary.
+      ...(esFormData ? {} : { "Content-Type": "application/json" }),
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
       ...headers,
     },
-    ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+    ...(body !== undefined ? { body: esFormData ? (body as FormData) : JSON.stringify(body) } : {}),
   })
 
   if (response.status === 401) {
@@ -79,6 +81,29 @@ export async function apiFetch<T = unknown>(path: string, options: ApiFetchOptio
   }
 
   return (await safeJson(response)) as T
+}
+
+/**
+ * Variante para respuestas binarias (ej. la foto del parque): devuelve el `Response` crudo con el
+ * token de sesión. 401 → UnauthorizedError; el resto de los estados los resuelve quien llama.
+ */
+export async function apiFetchRaw(path: string, options: Omit<ApiFetchOptions, "body"> = {}): Promise<Response> {
+  const { token: explicitToken, headers, ...rest } = options
+  const token = explicitToken ?? (await getSessionTokenIfAvailable())
+
+  const response = await fetch(`${getBaseUrl()}${path}`, {
+    ...rest,
+    headers: {
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      ...headers,
+    },
+  })
+
+  if (response.status === 401) {
+    const data = (await safeJson(response)) as ErrorResponse | null
+    throw new UnauthorizedError(data?.message)
+  }
+  return response
 }
 
 async function safeJson(response: Response): Promise<unknown> {
