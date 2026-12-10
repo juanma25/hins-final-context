@@ -20,7 +20,6 @@ import { Skeleton } from "@/components/ui/skeleton"
 import type {
   EscenarioProyeccion,
   GeneracionEstimadaMes,
-  GuardarRoiPayload,
   GuardarRoiResult,
   Parque,
 } from "@/lib/api/types"
@@ -28,9 +27,8 @@ import { getArgentinaTodayIso } from "@/lib/argentina-day-range"
 import { formatNumeroEsAr, parseNumeroEsAr } from "@/lib/numero-es-ar"
 import { MESES, desdeInicioOperaciones } from "@/lib/parque-edicion"
 import {
-  diffEscenarios,
-  diffGeneracion,
-  diffRoiParque,
+  baselineTrasGuardado,
+  buildGuardarRoiPayload,
   estaEnOperacion,
   omUsdPorKwpATotal,
   roiAFormState,
@@ -171,29 +169,19 @@ function FormularioRoi({
   const kwp = parque.potenciaTotalKwp
   const inicial = useMemo(() => roiAFormState(parque, datos.generacion, datos.escenarios), [parque, datos.generacion, datos.escenarios])
   const [form, setForm] = useState<RoiFormState>(inicial)
+  // Base = último estado persistido. Arranca en lo cargado y avanza solo por sección exitosa,
+  // para que un reintento no tire las correcciones hechas sobre una sección que ya se había guardado.
+  const [base, setBase] = useState(inicial)
+  const [escenariosSincronizados, setEscenariosSincronizados] = useState(false)
   const [intentado, setIntentado] = useState(false)
   const [erroresGuardado, setErroresGuardado] = useState<string[]>([])
-  const [seccionesOk, setSeccionesOk] = useState<ReadonlySet<string>>(new Set())
   const [pendiente, startTransition] = useTransition()
 
   const errores = validarRoiForm(form, kwp)
   const hayErrores = Object.keys(errores).length > 0
-  const payload: GuardarRoiPayload = {}
-  const diffParque = diffRoiParque(inicial, form, kwp)
-  if (Object.keys(diffParque).length > 0 && !seccionesOk.has("parque")) payload.parque = diffParque
-  const inicioOperaciones = parque.inicioOperaciones ?? parque.fechaPuestaEnMarcha.slice(0, 7)
-  const diffGen = diffGeneracion(inicial, form, inicioOperaciones)
-  if ((diffGen.upsert.length > 0 || diffGen.borrar.length > 0) && !seccionesOk.has("generacion")) {
-    payload.generacion = diffGen
-  }
-  // Escenarios: los que faltan se crean con los valores de la grilla (R9), pero crear solo los
-  // valores por defecto no cuenta como cambio del usuario: viaja junto a otros cambios.
-  const diffEsc = diffEscenarios(datos.escenarios, inicial, form)
-  const hayOtrosCambios = payload.parque !== undefined || payload.generacion !== undefined
-  if (!seccionesOk.has("escenarios") && (diffEsc.editado || (diffEsc.crear.length > 0 && hayOtrosCambios))) {
-    payload.escenarios = { crear: diffEsc.crear, actualizar: diffEsc.actualizar }
-  }
+  const payload = buildGuardarRoiPayload(parque, datos.escenarios, base, form, escenariosSincronizados)
   const hayCambios = Object.keys(payload).length > 0
+  const inicioOperaciones = parque.inicioOperaciones ?? parque.fechaPuestaEnMarcha.slice(0, 7)
   const mostrar = (clave: string) => (intentado ? errores[clave] : undefined)
 
   const { mes, anio } = desdeInicioOperaciones(inicioOperaciones)
@@ -209,15 +197,20 @@ function FormularioRoi({
   function guardar() {
     setIntentado(true)
     if (hayErrores || !hayCambios) return
+    const enviado = payload
+    const formEnviado = form
+    const baseEnviada = base
     startTransition(async () => {
-      const result = await guardarRoiAction(parque.id, payload)
-      const hechas = new Set(seccionesOk)
+      const result = await guardarRoiAction(parque.id, enviado)
+      const aplicado = baselineTrasGuardado(baseEnviada, formEnviado, result.secciones)
+      setBase(aplicado.base)
+      if (aplicado.escenariosSincronizados) setEscenariosSincronizados(true)
       const fallos: string[] = []
       for (const [clave, estado] of Object.entries(result.secciones)) {
-        if (estado === "ok") hechas.add(clave)
-        else if (estado) fallos.push(`${ETIQUETA_SECCION[clave as keyof typeof ETIQUETA_SECCION]}: ${estado}`)
+        if (estado && estado !== "ok") {
+          fallos.push(`${ETIQUETA_SECCION[clave as keyof typeof ETIQUETA_SECCION]}: ${estado}`)
+        }
       }
-      setSeccionesOk(hechas)
       if (result.ok) {
         onOpenChange(false)
         onGuardado("Datos de ROI actualizados")

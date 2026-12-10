@@ -12,6 +12,7 @@ vi.mock("@/lib/api/proyecciones", () => ({
   borrarGeneracionMes: vi.fn(),
   crearEscenario: vi.fn(),
   actualizarEscenario: vi.fn(),
+  listEscenarios: vi.fn(),
 }))
 
 import { revalidatePath } from "next/cache"
@@ -19,12 +20,19 @@ import { revalidatePath } from "next/cache"
 import { actualizarParqueAction, guardarRoiAction } from "@/app/actions/parque-edicion"
 import { ForbiddenError } from "@/lib/api/client"
 import { updateParque } from "@/lib/api/parques"
-import { actualizarEscenario, borrarGeneracionMes, cargarGeneracionEstimada, crearEscenario } from "@/lib/api/proyecciones"
+import {
+  actualizarEscenario,
+  borrarGeneracionMes,
+  cargarGeneracionEstimada,
+  crearEscenario,
+  listEscenarios,
+} from "@/lib/api/proyecciones"
 
 const RUTAS = ["/gdd/performance", "/gdd/roi", "/gdcv/performance", "/gdcv/roi"]
 
 beforeEach(() => {
   vi.clearAllMocks()
+  vi.mocked(listEscenarios).mockResolvedValue([])
 })
 
 describe("actualizarParqueAction", () => {
@@ -122,5 +130,26 @@ describe("guardarRoiAction (sección escenarios)", () => {
       escenarios: { crear: [{ nombre: "Base", variacionTarifaPct: 0, pvsystPct: 90 }], actualizar: [] },
     })
     expect(result).toEqual({ ok: false, secciones: { escenarios: "nombre duplicado" } })
+  })
+
+  it("si el nombre ya existe, actualiza ese escenario en lugar de crearlo de nuevo", async () => {
+    vi.mocked(listEscenarios).mockResolvedValue([
+      { id: "opt", parqueId: "p1", nombre: "Optimista", variacionTarifaPct: 2, pvsystPct: 100 },
+    ])
+    vi.mocked(actualizarEscenario).mockResolvedValue({ id: "opt" } as never)
+    vi.mocked(crearEscenario).mockResolvedValue({ id: "base" } as never)
+    const result = await guardarRoiAction("p1", {
+      escenarios: {
+        crear: [
+          { nombre: "optimista", variacionTarifaPct: 5, pvsystPct: 100 },
+          { nombre: "Base", variacionTarifaPct: 0, pvsystPct: 90 },
+        ],
+        actualizar: [],
+      },
+    })
+    expect(crearEscenario).toHaveBeenCalledTimes(1)
+    expect(crearEscenario).toHaveBeenCalledWith("p1", { nombre: "Base", variacionTarifaPct: 0, pvsystPct: 90 })
+    expect(actualizarEscenario).toHaveBeenCalledWith("p1", "opt", { variacionTarifaPct: 5, pvsystPct: 100 })
+    expect(result.secciones.escenarios).toBe("ok")
   })
 })

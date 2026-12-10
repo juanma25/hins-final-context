@@ -10,6 +10,7 @@ import {
   borrarGeneracionMes,
   cargarGeneracionEstimada,
   crearEscenario,
+  listEscenarios,
 } from "@/lib/api/proyecciones"
 import type { GuardarRoiPayload, GuardarRoiResult, Parque, UpdateParqueDto } from "@/lib/api/types"
 import { runCrudAction, type ActionResult } from "@/lib/crud-action"
@@ -51,6 +52,31 @@ async function seccion(fn: () => Promise<unknown>): Promise<string> {
 }
 
 /**
+ * Crea los escenarios que faltan y, si el nombre ya existe, actualiza ese registro.
+ * Un reintento después de un alta parcial no vuelve a chocar con "nombre duplicado"
+ * y deja pasar el resto del lote (el nombre es único por parque).
+ */
+async function guardarEscenarios(
+  parqueId: string,
+  escenarios: NonNullable<GuardarRoiPayload["escenarios"]>
+): Promise<void> {
+  const actuales = escenarios.crear.length > 0 ? await listEscenarios(parqueId) : []
+  for (const dto of escenarios.crear) {
+    const ya = actuales.find((e) => e.nombre.trim().toLowerCase() === dto.nombre.trim().toLowerCase())
+    if (ya) {
+      await actualizarEscenario(parqueId, ya.id, {
+        variacionTarifaPct: dto.variacionTarifaPct,
+        pvsystPct: dto.pvsystPct,
+      })
+    } else {
+      const creado = await crearEscenario(parqueId, dto)
+      if (creado) actuales.push(creado)
+    }
+  }
+  for (const { id, dto } of escenarios.actualizar) await actualizarEscenario(parqueId, id, dto)
+}
+
+/**
  * Guarda "Editar datos de ROI" por sección (parque → generación → escenarios).
  * No es atómico: cada sección informa su resultado (FR-021) y las demás se intentan igual.
  */
@@ -76,10 +102,7 @@ export async function guardarRoiAction(parqueId: string, payload: GuardarRoiPayl
 
   const escenarios = payload.escenarios
   if (escenarios && (escenarios.crear.length > 0 || escenarios.actualizar.length > 0)) {
-    secciones.escenarios = await seccion(async () => {
-      for (const dto of escenarios.crear) await crearEscenario(parqueId, dto)
-      for (const { id, dto } of escenarios.actualizar) await actualizarEscenario(parqueId, id, dto)
-    })
+    secciones.escenarios = await seccion(() => guardarEscenarios(parqueId, escenarios))
   }
 
   const ok = Object.values(secciones).every((estado) => estado === "ok")

@@ -1,6 +1,8 @@
 import { describe, it, expect } from "vitest"
 
 import {
+  baselineTrasGuardado,
+  buildGuardarRoiPayload,
   datosRoiFaltantes,
   diffEscenarios,
   diffGeneracion,
@@ -357,6 +359,57 @@ describe("escenarios", () => {
         pvsystPct: 80,
       })
       expect(d.editado).toBe(true)
+    })
+  })
+})
+
+describe("reintento después de un guardado parcial", () => {
+  it("una corrección sobre una sección ya guardada vuelve a salir en el payload", () => {
+    const inicial = roiAFormState(parque(), [], [])
+    const form = structuredClone(inicial)
+    form.montoUsd = "22.000.000"
+    form.generacion[5] = "1.000"
+
+    const primero = buildGuardarRoiPayload(parque(), [], inicial, form, false)
+    expect(primero.parque?.montoInvertidoUsd).toBe(22000000)
+    expect(primero.generacion?.upsert).toEqual([{ anio: 2024, mes: 5, energiaKwh: 1000 }])
+    expect(primero.escenarios?.crear).toHaveLength(3)
+
+    const aplicado = baselineTrasGuardado(inicial, form, {
+      parque: "ok",
+      generacion: "lote inválido",
+      escenarios: "ok",
+    })
+    form.montoUsd = "23.000.000"
+    const reintento = buildGuardarRoiPayload(parque(), [], aplicado.base, form, aplicado.escenariosSincronizados)
+    expect(reintento.parque).toEqual({ montoInvertidoUsd: 23000000 })
+    expect(reintento.generacion?.upsert).toEqual([{ anio: 2024, mes: 5, energiaKwh: 1000 }])
+    expect(reintento.escenarios).toBeUndefined()
+  })
+
+  it("reponer un mes que el guardado anterior ya había borrado lo vuelve a enviar", () => {
+    const inicial = roiAFormState(parque(), [{ anio: 2024, mes: 5, energiaKwh: 1000, anteriorAInicioOperaciones: false }], [])
+    const vaciado = structuredClone(inicial)
+    vaciado.generacion[5] = ""
+    const aplicado = baselineTrasGuardado(inicial, vaciado, { generacion: "ok" })
+
+    const restaurado = structuredClone(vaciado)
+    restaurado.generacion[5] = "1.000"
+    const payload = buildGuardarRoiPayload(parque(), [], aplicado.base, restaurado, false)
+    expect(payload.generacion).toEqual({ upsert: [{ anio: 2024, mes: 5, energiaKwh: 1000 }], borrar: [] })
+    expect(payload.parque).toBeUndefined()
+  })
+
+  it("editar un escenario ya sincronizado lo incluye aunque el GET inicial no lo tuviera", () => {
+    const inicial = roiAFormState(parque(), [], [])
+    const aplicado = baselineTrasGuardado(inicial, inicial, { escenarios: "ok" })
+    const editado = structuredClone(aplicado.base)
+    editado.escenarios.optimista.tarifaPct = "5"
+    const payload = buildGuardarRoiPayload(parque(), [], aplicado.base, editado, aplicado.escenariosSincronizados)
+    expect(payload.escenarios?.crear.find((c) => c.nombre === "Optimista")).toEqual({
+      nombre: "Optimista",
+      variacionTarifaPct: 5,
+      pvsystPct: 100,
     })
   })
 })

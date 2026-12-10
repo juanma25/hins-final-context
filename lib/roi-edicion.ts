@@ -3,6 +3,8 @@ import type {
   CrearEscenarioDto,
   EscenarioProyeccion,
   GeneracionEstimadaMes,
+  GuardarRoiPayload,
+  GuardarRoiResult,
   Parque,
   RegistroGeneracion,
   UpdateParqueDto,
@@ -320,4 +322,83 @@ export function diffRoiParque(inicial: RoiFormState, actual: RoiFormState, kwp: 
   if (degradacion !== undefined) dto.degradacionAnualPct = degradacion
 
   return dto
+}
+
+function escenariosCambiaron(base: RoiFormState, actual: RoiFormState): boolean {
+  return NOMBRES_ESCENARIO.some((clave) => {
+    const a = base.escenarios[clave]
+    const b = actual.escenarios[clave]
+    return a.tarifaPct !== b.tarifaPct || a.pvsystPct !== b.pvsystPct
+  })
+}
+
+/**
+ * Payload de un guardado. `base` es lo último persistido en este panel (al abrir, el
+ * formulario cargado). Así un reintento después de un guardado parcial incluye las
+ * correcciones hechas sobre una sección que ya había salido bien, y no reenvía lo que
+ * no cambió. Los escenarios por defecto se crean una sola vez, junto con otro cambio,
+ * hasta que esa sección se guarda (`escenariosSincronizados`).
+ */
+export function buildGuardarRoiPayload(
+  parque: Pick<Parque, "potenciaTotalKwp" | "inicioOperaciones" | "fechaPuestaEnMarcha">,
+  existentes: EscenarioProyeccion[],
+  base: RoiFormState,
+  actual: RoiFormState,
+  escenariosSincronizados: boolean
+): GuardarRoiPayload {
+  const payload: GuardarRoiPayload = {}
+
+  const diffParque = diffRoiParque(base, actual, parque.potenciaTotalKwp)
+  if (Object.keys(diffParque).length > 0) payload.parque = diffParque
+
+  const inicio = parque.inicioOperaciones ?? parque.fechaPuestaEnMarcha.slice(0, 7)
+  const diffGen = diffGeneracion(base, actual, inicio)
+  if (diffGen.upsert.length > 0 || diffGen.borrar.length > 0) payload.generacion = diffGen
+
+  const diffEsc = diffEscenarios(existentes, base, actual)
+  const hayOtros = payload.parque !== undefined || payload.generacion !== undefined
+  if (escenariosCambiaron(base, actual) || (!escenariosSincronizados && diffEsc.crear.length > 0 && hayOtros)) {
+    payload.escenarios = { crear: diffEsc.crear, actualizar: diffEsc.actualizar }
+  }
+
+  return payload
+}
+
+/**
+ * Avanza la base solo con las secciones que el backend confirmó. El formulario enviado
+ * es el del clic, no el estado posterior: lo tipeado mientras se guardaba sigue siendo
+ * un cambio pendiente.
+ */
+export function baselineTrasGuardado(
+  base: RoiFormState,
+  enviado: RoiFormState,
+  secciones: GuardarRoiResult["secciones"]
+): { base: RoiFormState; escenariosSincronizados: boolean } {
+  const next: RoiFormState = {
+    ...base,
+    generacion: { ...base.generacion },
+    escenarios: {
+      optimista: { ...base.escenarios.optimista },
+      base: { ...base.escenarios.base },
+      conservador: { ...base.escenarios.conservador },
+    },
+  }
+
+  if (secciones.parque === "ok") {
+    next.montoUsd = enviado.montoUsd
+    next.plazoAnios = enviado.plazoAnios
+    next.omUsdPorKwp = enviado.omUsdPorKwp
+    next.omIncrementoPct = enviado.omIncrementoPct
+    next.degradacionPct = enviado.degradacionPct
+  }
+  if (secciones.generacion === "ok") next.generacion = { ...enviado.generacion }
+  if (secciones.escenarios === "ok") {
+    next.escenarios = {
+      optimista: { ...enviado.escenarios.optimista },
+      base: { ...enviado.escenarios.base },
+      conservador: { ...enviado.escenarios.conservador },
+    }
+  }
+
+  return { base: next, escenariosSincronizados: secciones.escenarios === "ok" }
 }
